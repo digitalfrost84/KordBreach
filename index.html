@@ -39,6 +39,8 @@ section,.sidebox{background:var(--panel);border:1px solid var(--line);border-rad
 .tags{margin-top:9px;display:flex;gap:5px;flex-wrap:wrap}
 .tag{font-size:11px;padding:3px 6px;border-radius:999px;background:#252d29;color:#aebbb3}
 .rating{color:var(--gold);font-size:12px}
+.context{width:100%;color:var(--muted);font-size:11px;line-height:1.35;margin-top:2px}
+.context.good{color:var(--good)} .context.bad{color:var(--bad)}
 aside{display:flex;flex-direction:column;gap:14px}
 .sidebox{padding:14px}
 .sidebox h3{margin:0 0 10px;font-size:14px;text-transform:uppercase;letter-spacing:.07em}
@@ -64,7 +66,7 @@ footer{max-width:1450px;margin:auto;padding:0 18px 28px;color:var(--muted);font-
   <div class="toolbar">
    <input id="search" placeholder="Search modifiers or effects…">
    <select id="filter"><option value="all">All modifiers</option><option value="positive">Positive</option><option value="negative">Negative</option><option value="selected">Selected</option></select>
-   <select id="sort"><option value="default">Official order</option><option value="rating">Best rating</option><option value="efficiency">Best value/point</option><option value="cost">Point cost</option></select>
+   <select id="sort"><option value="default">Official order</option><option value="rating">Best contextual worth</option><option value="efficiency">Best raw value/point</option><option value="cost">Point cost</option></select>
    <div class="balance"><span>Granted <b id="granted">+0</b></span><span>Spent <b id="spent">−0</b></span><span>Balance <strong id="balance">0</strong></span></div>
   </div>
  </div>
@@ -158,6 +160,34 @@ function isBlocked(m){
  return (incompatible[m.id]||[]).some(x=>selected.has(x));
 }
 function efficiency(m){return m.power/m.cost}
+const contextRules=[
+ {cards:["youth","cfs"],delta:{youth:1,cfs:1.5},text:{youth:"Offsets Chronic Fatigue and still leaves energy 5% slower.",cfs:"Youth absorbs this penalty; energy remains 5% slower."}},
+ {cards:["poly","cfs"],delta:{poly:-.5,cfs:.7},text:{poly:"Chronic Fatigue cancels this energy bonus.",cfs:"Polyphagia absorbs the energy penalty, but the pair nets 0%."}},
+ {cards:["hypo","polydip"],delta:{hypo:-.5,polydip:.7},text:{hypo:"Polydipsia cancels this hydration bonus.",polydip:"Hypodipsia absorbs the hydration penalty, but the pair nets 0%."}},
+ {cards:["sprinter","third"],delta:{sprinter:.7,third:1.2},text:{sprinter:"After Third Leg, this still gives net +4% run speed.",third:"Sprinter absorbs the 1% loss; the build keeps net +4% speed."}},
+ {cards:["youth","exhaust"],delta:{youth:-1.8,exhaust:-2.8},text:{youth:"Exhaustion cancels the +10 stamina capacity.",exhaust:"Cancels Youth's +10 stamina and still slows regeneration."}},
+ {cards:["marathon","exhaust"],delta:{marathon:-.8,exhaust:-1},text:{marathon:"Exhaustion still harms stamina regeneration and capacity.",exhaust:"Undercuts a stamina-focused build despite slower consumption."}},
+ {cards:["thrombo","hemo"],delta:{thrombo:-3,hemo:-3},text:{thrombo:"Hemophilia cancels this benefit; the two-point pair nets nothing.",hemo:"Thrombophilia cancels this penalty; the two-point pair nets nothing."}},
+ {cards:["average","hercules"],delta:{average:-2.5,hercules:-4},text:{average:"Makes Hercules' starting levels largely redundant.",hercules:"Average makes these starting levels largely redundant."}},
+ {cards:["average","shooter"],delta:{average:-.5,shooter:-2.5},text:{average:"Caps the skill, reducing Tarkov Shooter's value.",shooter:"Average makes the start bonus redundant and blocks long-term growth."}},
+ {cards:["kappa","broken"],delta:{kappa:-5,broken:-5},text:{kappa:"Broken Secure Container severely undercuts Kappa.",broken:"Severely undercuts the 21-point Kappa investment."}},
+ {cards:["street","vacuum"],delta:{street:-.5,vacuum:.2},text:{street:"The weekly payout only weakly offsets 20% higher trader prices.",vacuum:"Street Tax provides only a small offset to higher trader prices."}}
+];
+function contextualWorth(m){
+ const others=new Set(selected); others.delete(m.id);
+ let score=m.rating;
+ const notes=[];
+ for(const rule of contextRules){
+  if(!rule.cards.includes(m.id))continue;
+  const other=rule.cards.find(id=>id!==m.id);
+  if(!others.has(other))continue;
+  score+=rule.delta[m.id]||0;
+  notes.push({text:rule.text[m.id],delta:rule.delta[m.id]||0});
+ }
+ score=Math.max(0,Math.min(10,score));
+ notes.sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta));
+ return {score,notes};
+}
 function presetBalance(ids){
  const set=new Set(ids);
  const spent=mods.filter(m=>set.has(m.id)&&m.type==="positive").reduce((a,m)=>a+m.cost,0);
@@ -214,18 +244,20 @@ function render(){
  let list=[...mods].filter(m=>(m.name+" "+m.effect+" "+m.tags.join(" ")).toLowerCase().includes(q));
  if(f==="positive"||f==="negative") list=list.filter(m=>m.type===f);
  if(f==="selected") list=list.filter(m=>selected.has(m.id));
- if(sort==="rating") list.sort((a,b)=>b.rating-a.rating);
+ if(sort==="rating") list.sort((a,b)=>contextualWorth(b).score-contextualWorth(a).score);
  if(sort==="efficiency") list.sort((a,b)=>efficiency(b)-efficiency(a));
  if(sort==="cost") list.sort((a,b)=>a.cost-b.cost);
  for(const type of ["positive","negative"]){
   const box=document.querySelector("#"+(type==="positive"?"positives":"negatives"));
   box.innerHTML="";
   list.filter(m=>m.type===type).forEach(m=>{
+   const worth=contextualWorth(m);
+   const note=worth.notes[0];
    const d=document.createElement("div");
    d.className=`card ${type} ${selected.has(m.id)?"selected":""} ${isBlocked(m)?"disabled":""}`;
    d.innerHTML=`<div class="top"><div class="name">${m.name}</div><div class="cost">${type==="positive"?"−":"+"}${m.cost}</div></div>
    <div class="effect">${m.effect}</div>
-   <div class="tags"><span class="rating">Min-max ${m.rating}/10</span>${m.tags.map(t=>`<span class="tag">${t}</span>`).join("")}</div>`;
+   <div class="tags"><span class="rating">Worth ${worth.score.toFixed(1)}/10</span>${m.tags.map(t=>`<span class="tag">${t}</span>`).join("")}${note?`<span class="context ${note.delta>0?"good":"bad"}">${note.text}</span>`:""}</div>`;
    d.onclick=()=>{if(isBlocked(m)&&!selected.has(m.id))return; selected.has(m.id)?selected.delete(m.id):selected.add(m.id); render()};
    box.appendChild(d);
   });
