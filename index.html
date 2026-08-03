@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KORD Breach Min-Max Planner</title>
+<style>
+:root{
+  --bg:#0b0d0c;--panel:#141816;--panel2:#1a201d;--text:#e8eee9;--muted:#97a39b;
+  --line:#2a332e;--good:#87c98b;--bad:#e18484;--gold:#d7bd72;--accent:#aac5b0;
+}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(180deg,#090b0a,#101411);color:var(--text);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{position:sticky;top:0;z-index:5;background:rgba(11,13,12,.94);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.wrap{max-width:1450px;margin:auto;padding:18px}
+h1{font-size:23px;margin:0 0 4px;letter-spacing:.04em}
+.sub{color:var(--muted);font-size:13px}
+.toolbar{display:grid;grid-template-columns:1fr auto auto auto;gap:10px;margin-top:14px}
+input,select,button{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:8px;padding:10px 12px}
+button{cursor:pointer}
+button:hover{border-color:#56655c}
+.balance{display:flex;gap:14px;align-items:center;padding:8px 12px;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+.balance strong{font-size:20px}
+.valid{color:var(--good)} .invalid{color:var(--bad)}
+main{max-width:1450px;margin:auto;padding:18px;display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:18px}
+section,.sidebox{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.sectionhead{padding:13px 15px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+.sectionhead h2{font-size:15px;margin:0;text-transform:uppercase;letter-spacing:.08em}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(295px,1fr));gap:10px;padding:10px}
+.card{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px;cursor:pointer;transition:.12s}
+.card:hover{transform:translateY(-1px);border-color:#4c5b52}
+.card.selected{outline:2px solid var(--gold);border-color:transparent}
+.card.disabled{opacity:.38;cursor:not-allowed}
+.top{display:flex;justify-content:space-between;gap:12px}
+.name{font-weight:700}
+.cost{font-weight:800;white-space:nowrap}
+.positive .cost{color:var(--gold)} .negative .cost{color:var(--good)}
+.effect{color:#cbd3ce;margin-top:7px;font-size:13px}
+.tags{margin-top:9px;display:flex;gap:5px;flex-wrap:wrap}
+.tag{font-size:11px;padding:3px 6px;border-radius:999px;background:#252d29;color:#aebbb3}
+.rating{color:var(--gold);font-size:12px}
+aside{display:flex;flex-direction:column;gap:14px}
+.sidebox{padding:14px}
+.sidebox h3{margin:0 0 10px;font-size:14px;text-transform:uppercase;letter-spacing:.07em}
+.netrow,.selrow{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+.netrow:last-child,.selrow:last-child{border-bottom:0}
+.netlabel{color:#bfc9c2}.netvalue{text-align:right;font-weight:650}
+.good{color:var(--good)}.bad{color:var(--bad)}.warn{color:var(--gold)}
+.note{font-size:12px;color:var(--muted);margin-top:8px}
+.presetbar{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:10px}
+.presetbar button{font-size:12px;padding:7px 9px}
+.conflict{background:#362b21;border:1px solid #705737;padding:9px;border-radius:8px;margin:7px 0;font-size:12px}
+.empty{color:var(--muted);padding:8px 0}
+footer{max-width:1450px;margin:auto;padding:0 18px 28px;color:var(--muted);font-size:12px}
+@media(max-width:980px){main{grid-template-columns:1fr}.toolbar{grid-template-columns:1fr 1fr}.balance{grid-column:1/-1}aside{order:-1}}
+@media(max-width:560px){.toolbar{grid-template-columns:1fr}.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <h1>KORD BREACH — MIN-MAX PLANNER</h1>
+  <div class="sub">Live balance, net effects, incompatibilities, ratings and optimized presets.</div>
+  <div class="toolbar">
+   <input id="search" placeholder="Search modifiers or effects…">
+   <select id="filter"><option value="all">All modifiers</option><option value="positive">Positive</option><option value="negative">Negative</option><option value="selected">Selected</option></select>
+   <select id="sort"><option value="default">Official order</option><option value="rating">Best rating</option><option value="efficiency">Best value/point</option><option value="cost">Point cost</option></select>
+   <div class="balance"><span>Granted <b id="granted">+0</b></span><span>Spent <b id="spent">−0</b></span><span>Balance <strong id="balance">0</strong></span></div>
+  </div>
+ </div>
+</header>
+
+<main>
+ <div>
+  <section>
+   <div class="sectionhead"><h2>Positive modifiers</h2><span id="pcount"></span></div>
+   <div class="grid" id="positives"></div>
+  </section>
+  <section style="margin-top:18px">
+   <div class="sectionhead"><h2>Negative modifiers</h2><span id="ncount"></span></div>
+   <div class="grid" id="negatives"></div>
+  </section>
+ </div>
+ <aside>
+  <div class="sidebox">
+   <h3>Optimized presets</h3>
+   <div class="presetbar">
+    <button data-preset="broken">Broken day-one</button>
+    <button data-preset="long">Long-season PvP</button>
+    <button data-preset="safe">Low-pain value</button>
+    <button data-preset="none">Reset</button>
+   </div>
+   <div class="note" id="presetnote">Choose a preset or build manually.</div>
+  </div>
+  <div class="sidebox">
+   <h3>Net effects</h3>
+   <div id="nets"><div class="empty">Select modifiers to calculate the result.</div></div>
+  </div>
+  <div class="sidebox">
+   <h3>Interactions & warnings</h3>
+   <div id="warnings"><div class="empty">No conflicts detected.</div></div>
+  </div>
+  <div class="sidebox">
+   <h3>Selected build</h3>
+   <div id="selected"><div class="empty">Nothing selected.</div></div>
+  </div>
+ </aside>
+</main>
+<footer>
+Values reflect the public KORD Breach preview and may change. Ratings are an opinionated min-max model, not official game data. “Average” is treated as setting and capping skills at 25; Hercules is therefore redundant with it.
+</footer>
+
+<script>
+const mods = [
+{id:"marathon",name:"Marathon Runner",type:"positive",cost:3,effect:"Arm and leg stamina depletes 15% slower.",tags:["stamina","PvP"],rating:8.5,power:7},
+{id:"juice",name:"Juice Time",type:"positive",cost:2,effect:"Drinking juice grants Painkillers for 60 seconds.",tags:["medical","utility"],rating:5.5,power:3},
+{id:"street",name:"Street Tax",type:"positive",cost:1,effect:"Receive Scav protection money once per week.",tags:["economy"],rating:4,power:2},
+{id:"hercules",name:"Hercules",type:"positive",cost:3,effect:"Strength and Endurance start 15 levels higher.",tags:["skills","movement","carry"],rating:9.5,power:10},
+{id:"hypo",name:"Hypodipsia",type:"positive",cost:2,effect:"Hydration depletes 15% slower.",tags:["survival"],rating:6,power:4},
+{id:"average",name:"Average",type:"positive",cost:10,effect:"All skills start at level 25 and are capped at 25, except Crafting.",tags:["skills","day-one","cap"],rating:10,power:24},
+{id:"safecracker",name:"Safecracker",type:"positive",cost:6,effect:"Mechanical keys have a 20% chance not to lose durability.",tags:["loot","keys"],rating:6.5,power:7},
+{id:"sailor",name:"Sailor's Nostalgia",type:"positive",cost:2,effect:"Canned fish grants Health Regeneration (+2) for 10 seconds.",tags:["medical","food"],rating:4.5,power:3},
+{id:"shooter",name:"The Tarkov Shooter",type:"positive",cost:3,effect:"Bolt-action skill gains 100% faster and starts at level 10.",tags:["skills","bolt-action"],rating:5,power:4},
+{id:"sprinter",name:"Sprinter",type:"positive",cost:2,effect:"Run speed is 5% higher.",tags:["movement","PvP"],rating:9.5,power:8},
+{id:"poly",name:"Polyphagia",type:"positive",cost:2,effect:"Energy depletes 15% slower.",tags:["survival"],rating:6.5,power:5},
+{id:"kappa",name:"Kappa Protocol",type:"positive",cost:21,effect:"Start with the Kappa secure container.",tags:["container","economy"],rating:8,power:20},
+{id:"bush",name:"Bushborne",type:"positive",cost:5,effect:"Vegetation causes 50% less noise and movement slowdown.",tags:["stealth","movement","PvP"],rating:9,power:12},
+{id:"youth",name:"Youth",type:"positive",cost:3,effect:"Energy depletes 20% slower; arm and leg stamina is +10.",tags:["stamina","survival"],rating:9,power:9},
+{id:"diet",name:"Diet",type:"positive",cost:1,effect:"All provisions consume 50% less item resource.",tags:["economy","survival"],rating:7.5,power:5},
+{id:"thrombo",name:"Thrombophilia",type:"positive",cost:2,effect:"Bleeding chance is 25% lower.",tags:["medical","PvP"],rating:7.5,power:6},
+{id:"bones",name:"Sturdy Bones",type:"positive",cost:3,effect:"Fracture chance and fall damage are 15% lower.",tags:["medical","movement"],rating:7,power:6},
+
+{id:"hemo",name:"Hemophilia",type:"negative",cost:2,effect:"Bleeding chance is 25% higher.",tags:["medical"],rating:4.5,power:4},
+{id:"hurt",name:"Well That Hurt!",type:"negative",cost:2,effect:"Medkits consume 25% more resource.",tags:["medical","economy"],rating:8,power:2},
+{id:"cfs",name:"Chronic Fatigue Syndrome",type:"negative",cost:1,effect:"Energy depletes 15% faster.",tags:["survival"],rating:8.5,power:1.5},
+{id:"allergic",name:"Allergic",type:"negative",cost:3,effect:"Allergic to two random provision or medical items.",tags:["random","medical"],rating:6.5,power:4},
+{id:"third",name:"Third Leg",type:"negative",cost:1,effect:"Run speed is 1% lower; Therapist purchases are 5% cheaper.",tags:["movement","economy"],rating:9,power:.8},
+{id:"osteo",name:"Osteoporosis",type:"negative",cost:3,effect:"Fracture chance and fall damage are 15% higher.",tags:["medical","movement"],rating:5,power:4},
+{id:"incompetent",name:"Incompetent",type:"negative",cost:4,effect:"Skill XP is 25% slower and skills cap at 30, except Crafting and bolt-action XP penalty.",tags:["skills","cap"],rating:5,power:6},
+{id:"vacuum",name:"Personality Vacuum",type:"negative",cost:2,effect:"Charisma cannot level; all trader items cost 20% more.",tags:["economy","skills"],rating:6,power:5},
+{id:"broken",name:"Broken Secure Container",type:"negative",cost:4,effect:"Secure container accepts only money, keys, dogtags, special equipment and some containers.",tags:["container","economy"],rating:4,power:7},
+{id:"exhaust",name:"Exhaustion",type:"negative",cost:4,effect:"Arm/leg stamina regenerates 15% slower and maximum is −10.",tags:["stamina","PvP"],rating:2.5,power:8},
+{id:"polydip",name:"Polydipsia",type:"negative",cost:1,effect:"Hydration depletes 15% faster.",tags:["survival"],rating:8.5,power:1.5},
+{id:"jekyll",name:"Dr. Jekyll",type:"negative",cost:1,effect:"Fresh Wounds remain until the end of the raid.",tags:["medical"],rating:7,power:2},
+{id:"noflea",name:"No Flea Market",type:"negative",cost:6,effect:"Player trading on the Flea Market is disabled.",tags:["economy","progression"],rating:3,power:10}
+];
+
+const incompatible = {bones:["osteo"],osteo:["bones"],average:["incompetent"],incompetent:["average"]};
+const selected = new Set();
+
+const presets={
+ broken:{label:"Day-one power",weights:{"day-one":2.8,skills:1.8,movement:1.5,PvP:1.35,stamina:1.3},risk:.55},
+ long:{label:"Long-season PvP",weights:{PvP:1.8,movement:1.6,stamina:1.5,skills:1.25},exclude:["average","incompetent"],risk:.85},
+ safe:{label:"Low-pain value",weights:{movement:1.35,PvP:1.25,stamina:1.2,economy:1.15},exclude:["noflea","broken","exhaust","incompetent"],risk:1.55}
+};
+
+function isBlocked(m){
+ return (incompatible[m.id]||[]).some(x=>selected.has(x));
+}
+function efficiency(m){return m.power/m.cost}
+function presetBalance(ids){
+ const set=new Set(ids);
+ const spent=mods.filter(m=>set.has(m.id)&&m.type==="positive").reduce((a,m)=>a+m.cost,0);
+ const gained=mods.filter(m=>set.has(m.id)&&m.type==="negative").reduce((a,m)=>a+m.cost,0);
+ return {spent,gained,balance:gained-spent};
+}
+function optimizePreset(profile){
+ const excluded=new Set(profile.exclude||[]);
+ const interactionPenalty={
+  "average:hercules":14,"average:shooter":6,"exhaust:youth":10,
+  "cfs:poly":5,"hypo:polydip":5,"hemo:thrombo":7,"broken:kappa":18
+ };
+ const pairPenalty=(ids,id)=>ids.reduce((sum,other)=>{
+  const key=[id,other].sort().join(":");
+  return sum+(interactionPenalty[key]||0);
+ },0);
+ const value=m=>{
+  const focus=Math.max(1,...m.tags.map(t=>profile.weights[t]||1));
+  return m.type==="positive"
+   ? m.power*focus+m.rating*.35
+   : -(m.power*(11-m.rating)/10+1)*profile.risk;
+ };
+ const candidates=mods.filter(m=>!excluded.has(m.id));
+ let states=[{ids:[],spent:0,gained:0,score:0}];
+ for(const m of candidates){
+  const next=[];
+  for(const state of states){
+   if(state.ids.some(id=>(incompatible[m.id]||[]).includes(id)))continue;
+   next.push({
+    ids:[...state.ids,m.id],
+    spent:state.spent+(m.type==="positive"?m.cost:0),
+    gained:state.gained+(m.type==="negative"?m.cost:0),
+    score:state.score+value(m)-pairPenalty(state.ids,m.id)
+   });
+  }
+  states.push(...next);
+  const buckets=new Map();
+  for(const state of states){
+   const key=state.spent+":"+state.gained;
+   const keep=buckets.get(key)||[];
+   keep.push(state); keep.sort((a,b)=>b.score-a.score);
+   buckets.set(key,keep.slice(0,4));
+  }
+  states=[...buckets.values()].flat();
+ }
+ return states
+  .filter(s=>s.spent>0&&s.gained>=s.spent)
+  .sort((a,b)=>(b.score-a.score)||(b.spent-a.spent))[0];
+}
+function render(){
+ const q=document.querySelector("#search").value.toLowerCase();
+ const f=document.querySelector("#filter").value;
+ const sort=document.querySelector("#sort").value;
+ let list=[...mods].filter(m=>(m.name+" "+m.effect+" "+m.tags.join(" ")).toLowerCase().includes(q));
+ if(f==="positive"||f==="negative") list=list.filter(m=>m.type===f);
+ if(f==="selected") list=list.filter(m=>selected.has(m.id));
+ if(sort==="rating") list.sort((a,b)=>b.rating-a.rating);
+ if(sort==="efficiency") list.sort((a,b)=>efficiency(b)-efficiency(a));
+ if(sort==="cost") list.sort((a,b)=>a.cost-b.cost);
+ for(const type of ["positive","negative"]){
+  const box=document.querySelector("#"+(type==="positive"?"positives":"negatives"));
+  box.innerHTML="";
+  list.filter(m=>m.type===type).forEach(m=>{
+   const d=document.createElement("div");
+   d.className=`card ${type} ${selected.has(m.id)?"selected":""} ${isBlocked(m)?"disabled":""}`;
+   d.innerHTML=`<div class="top"><div class="name">${m.name}</div><div class="cost">${type==="positive"?"−":"+"}${m.cost}</div></div>
+   <div class="effect">${m.effect}</div>
+   <div class="tags"><span class="rating">Min-max ${m.rating}/10</span>${m.tags.map(t=>`<span class="tag">${t}</span>`).join("")}</div>`;
+   d.onclick=()=>{if(isBlocked(m)&&!selected.has(m.id))return; selected.has(m.id)?selected.delete(m.id):selected.add(m.id); render()};
+   box.appendChild(d);
+  });
+ }
+ document.querySelector("#pcount").textContent=`${selectedMods("positive").length} selected`;
+ document.querySelector("#ncount").textContent=`${selectedMods("negative").length} selected`;
+ updateSummary();
+}
+function selectedMods(type){return mods.filter(m=>selected.has(m.id)&&(!type||m.type===type))}
+function has(id){return selected.has(id)}
+function updateSummary(){
+ const spent=selectedMods("positive").reduce((a,m)=>a+m.cost,0);
+ const granted=selectedMods("negative").reduce((a,m)=>a+m.cost,0);
+ const bal=granted-spent;
+ document.querySelector("#spent").textContent="−"+spent;
+ document.querySelector("#granted").textContent="+"+granted;
+ const b=document.querySelector("#balance"); b.textContent=bal; b.className=bal>=0?"valid":"invalid";
+
+ const rows=[];
+ if(has("average")) rows.push(["Skills","All start and cap at level 25","good"]);
+ else {
+  if(has("hercules")) rows.push(["Strength / Endurance","+15 starting levels","good"]);
+  if(has("incompetent")) rows.push(["Skill growth","−25% XP; capped at 30","bad"]);
+ }
+ let speed=(has("sprinter")?5:0)-(has("third")?1:0);
+ if(speed) rows.push(["Run speed",(speed>0?"+":"")+speed+"%",speed>0?"good":"bad"]);
+ let energy=(has("poly")?-15:0)+(has("youth")?-20:0)+(has("cfs")?15:0);
+ if(energy) rows.push(["Energy depletion",(energy<0?Math.abs(energy)+"% slower":energy+"% faster"),energy<0?"good":"bad"]);
+ let hydration=(has("hypo")?-15:0)+(has("polydip")?15:0);
+ if(hydration) rows.push(["Hydration depletion",hydration<0?Math.abs(hydration)+"% slower":hydration+"% faster",hydration<0?"good":"bad"]);
+ let stamax=(has("youth")?10:0)-(has("exhaust")?10:0);
+ if(stamax) rows.push(["Arm / leg stamina",(stamax>0?"+":"")+stamax,stamax>0?"good":"bad"]);
+ let stamuse=has("marathon")?-15:0;
+ if(stamuse) rows.push(["Stamina consumption","15% slower","good"]);
+ let stamregen=has("exhaust")?-15:0;
+ if(stamregen) rows.push(["Stamina regeneration","15% slower","bad"]);
+ let bleed=(has("thrombo")?-25:0)+(has("hemo")?25:0);
+ if(bleed) rows.push(["Bleeding chance",(bleed>0?"+":"")+bleed+"%",bleed<0?"good":"bad"]);
+ else if(has("thrombo")&&has("hemo")) rows.push(["Bleeding chance","Net 0%","warn"]);
+ let frac=(has("bones")?-15:0)+(has("osteo")?15:0);
+ if(frac) rows.push(["Fracture chance / fall damage",(frac>0?"+":"")+frac+"%",frac<0?"good":"bad"]);
+ if(has("bush")) rows.push(["Vegetation noise / slowdown","50% lower","good"]);
+ if(has("diet")) rows.push(["Provision item use","50% lower","good"]);
+ if(has("hurt")) rows.push(["Medkit resource use","25% higher","bad"]);
+ if(has("third")) rows.push(["Therapist prices","5% lower","good"]);
+ if(has("vacuum")) rows.push(["All trader prices","20% higher","bad"]);
+ if(has("jekyll")) rows.push(["Fresh Wounds","Persist for raid","bad"]);
+ if(has("allergic")) rows.push(["Allergies","2 random items","bad"]);
+ if(has("broken")) rows.push(["Secure container","Heavily restricted","bad"]);
+ if(has("noflea")) rows.push(["Flea Market","Disabled","bad"]);
+ if(has("kappa")) rows.push(["Secure container","Kappa from start","good"]);
+ if(has("safecracker")) rows.push(["Mechanical-key durability","20% save chance","good"]);
+ document.querySelector("#nets").innerHTML=rows.length?rows.map(r=>`<div class="netrow"><span class="netlabel">${r[0]}</span><span class="netvalue ${r[2]}">${r[1]}</span></div>`).join(""):`<div class="empty">Select modifiers to calculate the result.</div>`;
+
+ const warns=[];
+ if(bal<0) warns.push(`Build is invalid: you need ${Math.abs(bal)} more negative point${Math.abs(bal)==1?"":"s"}.`);
+ if(has("average")&&has("hercules")) warns.push("Average makes Hercules redundant: skills are set to 25.");
+ if(has("average")&&has("shooter")) warns.push("Average likely makes Tarkov Shooter's starting level redundant, though the 100% XP bonus is useless under the level-25 cap.");
+ if(has("youth")&&has("exhaust")) warns.push("Youth and Exhaustion cancel the ±10 stamina capacity, but Exhaustion still slows regeneration.");
+ if(has("poly")&&has("cfs")) warns.push("Polyphagia and Chronic Fatigue exactly cancel energy depletion (−15% +15%).");
+ if(has("youth")&&has("cfs")) warns.push("Youth outweighs Chronic Fatigue: net energy depletion is 5% slower.");
+ if(has("hypo")&&has("polydip")) warns.push("Hypodipsia and Polydipsia exactly cancel hydration depletion.");
+ if(has("thrombo")&&has("hemo")) warns.push("Thrombophilia and Hemophilia exactly cancel bleeding chance.");
+ if(has("kappa")&&has("broken")) warns.push("Broken Secure Container severely undercuts Kappa Protocol.");
+ document.querySelector("#warnings").innerHTML=warns.length?warns.map(w=>`<div class="conflict">${w}</div>`).join(""):`<div class="empty">No conflicts detected.</div>`;
+
+ const sm=selectedMods();
+ document.querySelector("#selected").innerHTML=sm.length?sm.map(m=>`<div class="selrow"><span>${m.name}</span><b class="${m.type==="positive"?"warn":"good"}">${m.type==="positive"?"−":"+"}${m.cost}</b></div>`).join(""):`<div class="empty">Nothing selected.</div>`;
+ localStorage.setItem("kord-build",JSON.stringify([...selected]));
+}
+document.querySelectorAll("input,select").forEach(e=>e.addEventListener("input",render));
+document.querySelectorAll("[data-preset]").forEach(b=>b.onclick=()=>{
+ const p=b.dataset.preset; selected.clear();
+ if(p==="none"){
+  document.querySelector("#presetnote").textContent="Build reset.";
+ }else{
+  const result=optimizePreset(presets[p]);
+  result.ids.forEach(x=>selected.add(x));
+  const audit=presetBalance(result.ids);
+  document.querySelector("#presetnote").textContent=
+   `${presets[p].label}: calculated from every valid combination using benefit, downside tolerance and playstyle weights. `+
+   `Score ${result.score.toFixed(1)}; ${audit.spent} spent / ${audit.gained} gained / balance ${audit.balance}.`;
+ }
+ render();
+});
+try{JSON.parse(localStorage.getItem("kord-build")||"[]").forEach(x=>selected.add(x))}catch{}
+render();
+</script>
+</body>
+</html>
